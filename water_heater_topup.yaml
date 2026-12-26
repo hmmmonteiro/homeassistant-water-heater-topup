@@ -1,10 +1,12 @@
 blueprint:
   name: Water heater shower top-up
-  description: >
+  description: |
     Keeps a minimum number of showers available during a daily time window.
     It switches the heater to Manual until enough showers are ready, then
     returns it to Program. Outside top-ups it keeps the heater in Program,
     checking every 10 minutes and as soon as Boost ends.
+
+    Settings cover the Ariston Velis Tech Dry 50, 80 and 100 L.
   domain: automation
   source_url: https://github.com/hmmmonteiro/homeassistant-water-heater-topup/blob/main/water_heater_topup.yaml
   homeassistant:
@@ -20,6 +22,28 @@ blueprint:
             entity:
               filter:
                 - domain: water_heater
+        model:
+          name: Heater model
+          description: |
+            Limits the shower and heating time settings to what the model can
+            do. Higher values are lowered automatically:
+
+            - 50 L: 2 showers, 105 minutes
+            - 80 L: 3 showers, 150 minutes
+            - 100 L: 4 showers, 210 minutes
+          default: other
+          selector:
+            select:
+              mode: dropdown
+              options:
+                - label: Velis Tech Dry 50 L
+                  value: "50"
+                - label: Velis Tech Dry 80 L
+                  value: "80"
+                - label: Velis Tech Dry 100 L
+                  value: "100"
+                - label: Other (no limits)
+                  value: other
         showers_sensor:
           name: Average showers sensor
           description: The sensor showing how many showers are available.
@@ -61,33 +85,42 @@ blueprint:
       input:
         min_showers:
           name: Minimum showers
-          description: Start heating when fewer showers than this are available.
+          description: |
+            Start heating when fewer showers than this are available.
+
+            Highest value used: 2 for 50 L, 3 for 80 L, 4 for 100 L.
           default: 1
           selector:
             number:
               min: 1
-              max: 5
+              max: 4
               step: 1
               mode: slider
         target_showers:
           name: Heat until
-          description: >
+          description: |
             Stop once this many showers are ready. If this is lower than the
             minimum, the minimum is used.
+
+            Highest value used: 2 for 50 L, 3 for 80 L, 4 for 100 L.
           default: 1
           selector:
             number:
               min: 1
-              max: 5
+              max: 4
               step: 1
               mode: slider
         max_minutes:
           name: Maximum heating time
-          description: Return to Program after this long, even if not finished.
+          description: |
+            Return to Program after this long, even if not finished. From cold,
+            allow about 46 minutes per shower.
+
+            Highest value used: 105 for 50 L, 150 for 80 L, 210 for 100 L.
           default: 90
           selector:
             number:
-              min: 15
+              min: 60
               max: 240
               step: 15
               unit_of_measurement: min
@@ -140,19 +173,35 @@ blueprint:
 mode: single
 max_exceeded: silent
 
+trigger_variables:
+  trigger_sensor: !input showers_sensor
+  trigger_model: !input model
+  trigger_min: !input min_showers
+
 variables:
   showers_sensor: !input showers_sensor
-  min_showers: !input min_showers
-  target_showers: !input target_showers
+  model: !input model
+  min_setting: !input min_showers
+  target_setting: !input target_showers
+  minutes_setting: !input max_minutes
+  # Model limits. The shower limits are repeated in the first trigger.
+  shower_limit: "{{ {'50': 2, '80': 3, '100': 4}.get(model | string, 99) }}"
+  minutes_limit: "{{ {'50': 105, '80': 150, '100': 210}.get(model | string, 999) }}"
+  min_showers: "{{ [min_setting, shower_limit] | min }}"
+  target_showers: "{{ [[min_setting, target_setting] | max, shower_limit] | min }}"
+  heating_minutes: "{{ [minutes_setting, minutes_limit] | min }}"
   check_at_start: !input check_at_start
   power_switch: !input power_switch
   eco_switch: !input eco_switch
   hold_switch: !input hold_switch
 
 triggers:
-  - trigger: numeric_state
-    entity_id: !input showers_sensor
-    below: !input min_showers
+  - trigger: template
+    value_template: >
+      {{ is_number(states(trigger_sensor))
+         and states(trigger_sensor) | float
+             < [trigger_min,
+                {'50': 2, '80': 3, '100': 4}.get(trigger_model | string, 99)] | min }}
     id: low
   - trigger: time
     at: !input window_start
@@ -224,10 +273,9 @@ actions:
         data:
           operation_mode: !input manual_mode
       - wait_template: >
-          {{ states(showers_sensor) | float(0)
-             >= [min_showers, target_showers] | max }}
+          {{ states(showers_sensor) | float(0) >= target_showers }}
         timeout:
-          minutes: !input max_minutes
+          minutes: "{{ heating_minutes }}"
         continue_on_timeout: true
   # Leave Boost alone if someone started it during the top-up.
   - condition: not
