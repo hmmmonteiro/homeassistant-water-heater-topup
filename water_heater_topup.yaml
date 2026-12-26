@@ -1,0 +1,262 @@
+blueprint:
+  name: Water heater shower top-up
+  description: >
+    Keeps a minimum number of showers available during a daily time window.
+    It switches the heater to Manual until enough showers are ready, then
+    returns it to Program. It also restores Program after Boost ends.
+  domain: automation
+  source_url: https://github.com/hmmmonteiro/homeassistant-water-heater-topup/blob/main/water_heater_topup.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    devices:
+      name: Heater
+      icon: mdi:water-boiler
+      input:
+        heater:
+          name: Water heater
+          selector:
+            entity:
+              filter:
+                - domain: water_heater
+        showers_sensor:
+          name: Average showers sensor
+          description: The sensor showing how many showers are available.
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        power_switch:
+          name: Power switch (optional)
+          description: >
+            If set, the blueprint sends nothing while the heater is off.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        eco_switch:
+          name: Eco switch (optional)
+          description: If set, no top-up starts while Eco is on.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        hold_switch:
+          name: Hold switch (optional)
+          description: >
+            A toggle helper that pauses this automation while it is on, so the
+            heater can stay in Manual. Turning it off returns Manual to Program.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+    showers:
+      name: Showers
+      icon: mdi:shower-head
+      input:
+        min_showers:
+          name: Minimum showers
+          description: Start heating when fewer showers than this are available.
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 5
+              step: 1
+              mode: slider
+        target_showers:
+          name: Heat until
+          description: >
+            Stop once this many showers are ready. If this is lower than the
+            minimum, the minimum is used.
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 5
+              step: 1
+              mode: slider
+        max_minutes:
+          name: Maximum heating time
+          description: Return to Program after this long, even if not finished.
+          default: 90
+          selector:
+            number:
+              min: 15
+              max: 240
+              step: 15
+              unit_of_measurement: min
+    timing:
+      name: Times
+      icon: mdi:clock-outline
+      input:
+        window_start:
+          name: Top-ups allowed from
+          default: "09:00:00"
+          selector:
+            time:
+        window_end:
+          name: Top-ups allowed until
+          description: No new top-up starts after this time.
+          default: "14:30:00"
+          selector:
+            time:
+        check_at_start:
+          name: Also check when the window opens
+          description: >
+            Off: only react when the count drops during the window.
+            On: also top up if the count is already too low when it opens.
+          default: false
+          selector:
+            boolean:
+        restore_time_1:
+          name: Safety check 1
+          description: >
+            Switches Manual back to Program. Set it before your first scheduled
+            shower, and outside the top-up window.
+          default: "03:30:00"
+          selector:
+            time:
+        restore_time_2:
+          name: Safety check 2
+          description: >
+            Same as above, before your second scheduled shower. Leave room for
+            the maximum heating time after the window closes.
+          default: "16:00:00"
+          selector:
+            time:
+    modes:
+      name: Mode names
+      icon: mdi:cog
+      collapsed: true
+      description: Must match the heater's operation_list exactly.
+      input:
+        program_mode:
+          name: Program mode
+          default: PROGRAM
+          selector:
+            text:
+        manual_mode:
+          name: Manual mode
+          default: MANUAL
+          selector:
+            text:
+        boost_mode:
+          name: Boost mode
+          default: BOOST
+          selector:
+            text:
+
+mode: restart
+
+variables:
+  showers_sensor: !input showers_sensor
+  min_showers: !input min_showers
+  target_showers: !input target_showers
+  check_at_start: !input check_at_start
+  power_switch: !input power_switch
+  eco_switch: !input eco_switch
+  hold_switch: !input hold_switch
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input showers_sensor
+    below: !input min_showers
+    id: low
+  - trigger: time
+    at: !input window_start
+    id: window_open
+  - trigger: state
+    entity_id: !input heater
+    from: !input boost_mode
+    to: !input manual_mode
+    id: restore
+  - trigger: time
+    at: !input restore_time_1
+    id: restore
+  - trigger: time
+    at: !input restore_time_2
+    id: restore
+  - trigger: state
+    entity_id: !input hold_switch
+    from: "on"
+    to: "off"
+    id: restore
+
+conditions:
+  # Optional switches: an empty selection never blocks anything.
+  - condition: template
+    value_template: "{{ not power_switch or is_state(power_switch, 'on') }}"
+  - condition: template
+    value_template: "{{ not hold_switch or not is_state(hold_switch, 'on') }}"
+  - condition: or
+    conditions:
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: restore
+          - condition: state
+            entity_id: !input heater
+            state: !input manual_mode
+      - condition: and
+        conditions:
+          - condition: state
+            entity_id: !input heater
+            state: !input program_mode
+          - condition: time
+            after: !input window_start
+            before: !input window_end
+          - condition: template
+            value_template: >
+              {{ not eco_switch or not is_state(eco_switch, 'on') }}
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: low
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id: window_open
+                  - condition: template
+                    value_template: >
+                      {{ check_at_start
+                         and is_number(states(showers_sensor))
+                         and states(showers_sensor) | float < min_showers }}
+
+actions:
+  - if:
+      - condition: trigger
+        id:
+          - low
+          - window_open
+    then:
+      - action: water_heater.set_operation_mode
+        target:
+          entity_id: !input heater
+        data:
+          operation_mode: !input manual_mode
+      - wait_template: >
+          {{ states(showers_sensor) | float(0)
+             >= [min_showers, target_showers] | max }}
+        timeout:
+          minutes: !input max_minutes
+        continue_on_timeout: true
+  # Leave Boost alone if someone started it during the top-up.
+  - condition: not
+    conditions:
+      - condition: state
+        entity_id: !input heater
+        state: !input boost_mode
+  # The heater may have been switched off, or held, during the top-up.
+  - condition: template
+    value_template: >
+      {{ (not power_switch or is_state(power_switch, 'on'))
+         and (not hold_switch or not is_state(hold_switch, 'on')) }}
+  - action: water_heater.set_operation_mode
+    target:
+      entity_id: !input heater
+    data:
+      operation_mode: !input program_mode

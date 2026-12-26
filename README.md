@@ -29,9 +29,9 @@ always heats to 80 °C.
 
 ## Installation
 
-[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2hmmmonteiro%2Fhomeassistant-water-heater-topup%2Fblob%2Fmain%2Fwater_heater_topup.yaml)
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fhmmmonteiro%2Fhomeassistant-water-heater-topup%2Fblob%2Fmain%2Fwater_heater_topup.yaml)
 
-OR
+Select the button above, or install it manually:
 
 1. Copy `water_heater_topup.yaml` to
    `/config/blueprints/automation/water_heater_topup/`.
@@ -69,4 +69,6 @@ a **Toggle**. Turning it off returns the heater from Manual to Program.
 - The heater's thermostat and safety devices stay in charge of the heating.
 
 ## Testing
+
+WIP.
 
