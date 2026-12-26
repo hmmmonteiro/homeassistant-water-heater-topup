@@ -15,8 +15,8 @@ available showers.
   window, it switches to Manual until enough showers are ready, then back to
   Program.
 - **Restores Program after Boost:** useful on heaters that end Boost in Manual.
-- **Runs two daily safety checks:** a forgotten Manual goes back to Program
-  before your scheduled showers.
+- **Keeps the heater in Program:** every 10 minutes, Manual is switched back to
+  Program, except during a top-up or while the hold switch is on.
 
 It doesn't use Boost for top-ups, because on the heater it was built for, Boost
 always heats to 80 °C.
@@ -45,13 +45,12 @@ Select the button above, or install it manually:
 |---|---|---|
 | Power switch | none | Nothing is sent while the heater is off |
 | Eco switch | none | No top-up starts while Eco is on |
-| Hold switch | none | A toggle helper that pauses the automation |
+| Hold switch | none | A toggle helper that pauses the automation, so you can stay in Manual |
 | Minimum showers | 1 | Heating starts below this |
 | Heat until | 1 | Heating stops at this count |
 | Maximum heating time | 90 min | Returns to Program after this |
 | Top-ups allowed | 09:00–14:30 | No new top-up starts outside this window |
 | Also check when the window opens | off | Turn on for a guaranteed minimum |
-| Safety checks | 03:30 and 16:00 | Keep these outside the top-up window |
 | Mode names | `MANUAL`, `PROGRAM`, `BOOST` | Must match `operation_list` exactly |
 
 To create a hold switch, go to Settings → Devices & services → Helpers and add

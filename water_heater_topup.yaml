@@ -3,7 +3,8 @@ blueprint:
   description: >
     Keeps a minimum number of showers available during a daily time window.
     It switches the heater to Manual until enough showers are ready, then
-    returns it to Program. It also restores Program after Boost ends.
+    returns it to Program. Outside top-ups it keeps the heater in Program,
+    checking every 10 minutes and as soon as Boost ends.
   domain: automation
   source_url: https://github.com/hmmmonteiro/homeassistant-water-heater-topup/blob/main/water_heater_topup.yaml
   homeassistant:
@@ -46,8 +47,9 @@ blueprint:
         hold_switch:
           name: Hold switch (optional)
           description: >
-            A toggle helper that pauses this automation while it is on, so the
-            heater can stay in Manual. Turning it off returns Manual to Program.
+            A toggle helper that pauses this automation while it is on. Without
+            it, Manual is always switched back to Program.
+            Turning it off returns Manual to Program.
           default: []
           selector:
             entity:
@@ -112,22 +114,6 @@ blueprint:
           default: false
           selector:
             boolean:
-        restore_time_1:
-          name: Safety check 1
-          description: >
-            Switches Manual back to Program. Set it before your first scheduled
-            shower, and outside the top-up window.
-          default: "03:30:00"
-          selector:
-            time:
-        restore_time_2:
-          name: Safety check 2
-          description: >
-            Same as above, before your second scheduled shower. Leave room for
-            the maximum heating time after the window closes.
-          default: "16:00:00"
-          selector:
-            time:
     modes:
       name: Mode names
       icon: mdi:cog
@@ -150,7 +136,9 @@ blueprint:
           selector:
             text:
 
-mode: restart
+# Single mode makes the regular check skip a top-up that is still running.
+mode: single
+max_exceeded: silent
 
 variables:
   showers_sensor: !input showers_sensor
@@ -174,11 +162,8 @@ triggers:
     from: !input boost_mode
     to: !input manual_mode
     id: restore
-  - trigger: time
-    at: !input restore_time_1
-    id: restore
-  - trigger: time
-    at: !input restore_time_2
+  - trigger: time_pattern
+    minutes: "/10"
     id: restore
   - trigger: state
     entity_id: !input hold_switch
